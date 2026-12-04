@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asking Is Not Going</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@800;900&family=Courier+Prime:wght@400;700&family=EB+Garamond:ital,wght@0,400;1,400&family=Caveat:wght@500&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #e9e5d8; color: #161513; font-family: "EB Garamond", Georgia, serif; height: 100vh; overflow: hidden; }
+  canvas#sheet { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+  #column { position: fixed; left: 28px; top: 22px; bottom: 22px; width: 340px; display: flex; flex-direction: column; pointer-events: none; }
+  #column > * { pointer-events: auto; }
+  #credits { display: flex; gap: 18px; font-size: 10px; line-height: 1.25; border-bottom: 1px solid #161513; padding-bottom: 10px; }
+  #credits b { display: block; }
+  h1 { font-family: "Inter Tight", Helvetica, sans-serif; font-weight: 900; font-size: 54px; line-height: .9; letter-spacing: -.045em; margin: 20px 0 14px; }
+  #words { flex: 1; min-height: 0; overflow: auto; }
+  #big { font-family: "Inter Tight", Helvetica, sans-serif; font-weight: 800; font-size: 46px; letter-spacing: -.04em; }
+  #line { font-size: 22px; line-height: 1.2; font-style: italic; margin-bottom: 10px; }
+  #small { font-size: 14px; line-height: 1.4; }
+  #hand { font-family: "Caveat", cursive; font-size: 21px; color: #b3261e; transform: rotate(-2.5deg); margin-top: 12px; }
+  #extra { margin-top: 12px; }
+  #extra canvas { display: block; width: 230px; max-width: 100%; margin: 0 auto; }
+  .receipt { font-family: "Courier Prime", monospace; font-size: 12px; background: #f8f7f2; padding: 14px 14px 20px; width: 280px; transform: rotate(1.2deg); box-shadow: 2px 5px 12px rgba(0,0,0,.25); clip-path: polygon(0 0,100% 0,100% 97%,95% 100%,90% 97%,85% 100%,80% 97%,75% 100%,70% 97%,65% 100%,60% 97%,55% 100%,50% 97%,45% 100%,40% 97%,35% 100%,30% 97%,25% 100%,20% 97%,15% 100%,10% 97%,5% 100%,0 97%); }
+  .receipt div { display: flex; justify-content: space-between; gap: 10px; }
+  .receipt hr { border: 0; border-top: 1px dashed #161513; margin: 6px 0; }
+  nav { display: flex; gap: 16px; align-items: baseline; border-top: 1px solid #161513; padding-top: 10px; margin-top: 10px; }
+  button, select, label.file { font-family: "Courier Prime", monospace; font-size: 13px; background: none; border: 0; border-bottom: 1.5px solid #161513; color: #161513; cursor: pointer; padding: 3px 2px; }
+  button:disabled, button.off { opacity: .3; }
+  :focus-visible { outline: 2px solid #b3261e; }
+  #count { margin-left: auto; font-family: "Courier Prime", monospace; font-size: 12px; }
+  #controls { position: fixed; left: 400px; right: 28px; bottom: 14px; display: none; gap: 16px; flex-wrap: wrap; align-items: center; background: #f8f7f2; padding: 10px 14px; box-shadow: 1px 3px 10px rgba(0,0,0,.25); }
+  #slider { flex: 1; min-width: 120px; accent-color: #161513; }
+  #date { font-family: "Courier Prime", monospace; font-size: 12px; min-width: 92px; }
+  #photo { display: none; }
+  #tag { position: fixed; display: none; pointer-events: none; font-family: "Courier Prime", monospace; font-size: 12px; background: #f8f7f2; padding: 5px 9px; transform: rotate(-2deg); box-shadow: 1px 3px 8px rgba(0,0,0,.4); }
+  @media (max-width: 760px) {
+    #column { left: 14px; right: 14px; width: auto; top: auto; height: 46vh; bottom: 10px; }
+    #credits, h1 { display: none; }
+    #big { font-size: 32px; } #line { font-size: 18px; }
+    #controls { left: 14px; right: 14px; bottom: auto; top: calc(54vh - 90px); }
+  }
+</style>
+</head>
+<body>
+<canvas id="sheet"></canvas>
+
+<div id="column">
+  <div id="credits">
+    <div><b>Data by</b>Google Maps<br>2019 – 2026</div>
+    <div><b>Starring</b>Dachau<br>Munich</div>
+    <div><b>Asked by</b>Tim</div>
+  </div>
+  <h1>Asking<br>is not<br>going.</h1>
+  <div id="words">
+    <div id="big"></div>
+    <div id="line">Developing the print…</div>
+    <div id="small"></div>
+    <div id="hand"></div>
+    <div id="extra"></div>
+  </div>
+  <nav>
+    <button id="back">← back</button>
+    <button id="next">turn the page →</button>
+    <span id="count"></span>
+  </nav>
+</div>
+
+<div id="controls">
+  <button id="play">play</button>
+  <select id="range" aria-label="Year"></select>
+  <input id="slider" type="range" min="0" max="1000" value="1000" aria-label="Timeline">
+  <span id="date"></span>
+  <button class="type" data-type="1">routes</button>
+  <button class="type" data-type="2">searches</button>
+  <button class="type" data-type="3">views</button>
+  <label class="file">paste in a photo<input id="photo" type="file" accept="image/*"></label>
+</div>
+<div id="tag"></div>
+
+<script>
+// Each data row: [dayNumber, hour, type, lat, lng, fromLat, fromLng, labelIndex]
+const CITIES = [["Munich",48.137,11.575],["Dachau",48.260,11.434],["Augsburg",48.371,10.898],["Garmisch",47.492,11.096],["Innsbruck",47.269,11.404],["Stuttgart",48.776,9.183],["Berlin",52.52,13.405],["Cologne",50.937,6.96],["Budapest",47.498,19.04],["Barcelona",41.387,2.17],["Paris",48.857,2.352],["Vienna",48.208,16.373],["Milan",45.464,9.19],["Rome",41.902,12.496],["London",51.507,-0.128]];
+const PAGES = 6;
+
+const canvas = document.getElementById("sheet");
+const ctx = canvas.getContext("2d");
+
+let rows = [];
+let labels = [];
+let startDate;
+let newestDay = 0;
+let firstDay = 0;
+let lastDay = 0;
+let currentDay = 0;
+let page = 0;
+let playing = false;
+let activeTypes = { 1: true, 2: true, 3: true };
+let needsRedraw = true;
+let view = { lat: 48.19, lng: 11.48, zoom: 700 };
+let target = { lat: 48.19, lng: 11.48, zoom: 700 };
+let frame = { x: 0, y: 0, w: 100, h: 100 };
+let paperTexture;
+let tonerTexture;
+let grainTile;
+let pastedPhoto = null;
+let namedSpots = [];
+let pageTurnedAt = 0;
+
+function element(id) { return document.getElementById(id); }
+
+// A random generator with a seed: the same seed always gives the same "handmade" marks, so nothing flickers
+function seededRandom(seed) {
+  let state = Math.abs(Math.floor(seed)) % 2147483646 + 1;
+  return function () {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+function dateText(day) {
+  const date = new Date(startDate.getTime() + day * 86400000);
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function distanceKm(latA, lngA, latB, lngB) {
+  return Math.hypot((latA - latB) * 111, (lngA - lngB) * 74);
+}
+
+function newCanvas(width, height) {
+  const created = document.createElement("canvas");
+  created.width = Math.max(1, Math.round(width));
+  created.height = Math.max(1, Math.round(height));
+  return created;
+}
+
+// ---------- Textures, made once per window size ----------
+function makePaper(width, height) {
+  const paper = newCanvas(width, height);
+  const p = paper.getContext("2d");
+  const random = seededRandom(7);
+  p.fillStyle = "#e9e5d8";
+  p.fillRect(0, 0, width, height);
+  for (let i = 0; i < width * height / 90; i++) {
+    p.fillStyle = random() > 0.5 ? "rgba(90,80,60,0.13)" : "rgba(255,255,255,0.35)";
+    p.fillRect(random() * width, random() * height, 1.2, 1.2);
+  }
+  // paper fibres
+  p.strokeStyle = "rgba(80,70,55,0.12)";
+  p.lineWidth = 0.6;
+  for (let i = 0; i < 500; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    p.beginPath();
+    p.moveTo(x, y);
+    p.quadraticCurveTo(x + random() * 14 - 7, y + random() * 14 - 7, x + random() * 22 - 11, y + random() * 22 - 11);
+    p.stroke();
+  }
+  return paper;
+}
+
+// The black photocopy print: uneven toner, horizontal bands, scratches, a fold
+function makeToner(width, height) {
+  const toner = newCanvas(width, height);
+  const t = toner.getContext("2d");
+  const random = seededRandom(23);
+  t.fillStyle = "#151513";
+  t.fillRect(0, 0, width, height);
+  for (let i = 0; i < 70; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    const radius = 40 + random() * 220;
+    const cloud = t.createRadialGradient(x, y, 0, x, y, radius);
+    cloud.addColorStop(0, random() > 0.45 ? "rgba(150,150,140,0.09)" : "rgba(0,0,0,0.25)");
+    cloud.addColorStop(1, "rgba(0,0,0,0)");
+    t.fillStyle = cloud;
+    t.fillRect(0, 0, width, height);
+  }
+  for (let y = 0; y < height; y += 3) {
+    t.fillStyle = "rgba(210,208,196," + random() * 0.035 + ")";
+    t.fillRect(0, y, width, 1 + random() * 2);
+  }
+  for (let i = 0; i < width * height / 28; i++) {
+    t.fillStyle = "rgba(225,222,210," + random() * 0.2 + ")";
+    t.fillRect(random() * width, random() * height, 1, 1);
+  }
+  t.strokeStyle = "rgba(235,232,220,0.28)";
+  for (let i = 0; i < 14; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    t.lineWidth = random() * 0.9;
+    t.beginPath();
+    t.moveTo(x, y);
+    t.lineTo(x + random() * 60 - 30, y + random() * 90);
+    t.stroke();
+  }
+  t.fillStyle = "rgba(255,255,255,0.07)";
+  t.fillRect(0, height * 0.68, width, 1.5);
+  t.fillStyle = "rgba(0,0,0,0.5)";
+  t.fillRect(0, height * 0.68 + 1.5, width, 3);
+  return toner;
+}
+
+function makeGrain() {
+  const tile = newCanvas(220, 220);
+  const g = tile.getContext("2d");
+  const random = seededRandom(99);
+  for (let i = 0; i < 5200; i++) {
+    g.fillStyle = random() > 0.5 ? "rgba(0,0,0,0.22)" : "rgba(255,255,255,0.2)";
+    g.fillRect(random() * 220, random() * 220, 1, 1);
+  }
+  return tile;
+}
+
+// Turn a chosen photo into a rough black and white photocopy. It stays on this device.
+function photocopy(image) {
+  const scale = Math.min(1, 900 / Math.max(image.width, image.height));
+  const copy = newCanvas(image.width * scale, image.height * scale);
+  const c = copy.getContext("2d");
+  c.drawImage(image, 0, 0, copy.width, copy.height);
+  const pixels = c.getImageData(0, 0, copy.width, copy.height);
+  const random = seededRandom(5);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const grey = pixels.data[i] * 0.3 + pixels.data[i + 1] * 0.59 + pixels.data[i + 2] * 0.11;
+    const value = grey + (random() - 0.5) * 130 > 128 ? 205 : 15;
+    pixels.data[i] = value;
+    pixels.data[i + 1] = value;
+    pixels.data[i + 2] = value - 6;
+  }
+  c.putImageData(pixels, 0, 0);
+  return copy;
+}
+
+// ---------- Layout and camera ----------
+function resize() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  if (width > 760) frame = { x: 400, y: 22, w: width - 428, h: height - 44 };
+  else frame = { x: 14, y: 14, w: width - 28, h: height * 0.54 - 30 };
+  paperTexture = makePaper(width, height);
+  tonerTexture = makeToner(frame.w, frame.h);
+  needsRedraw = true;
+}
+
+function flyTo(lat, lng, degreesWide) {
+  const zoom = Math.min(frame.w / degreesWide, frame.h / (degreesWide * 1.1));
+  target = { lat: lat, lng: lng, zoom: zoom };
+}
+
+function project(lat, lng) {
+  return [frame.x + frame.w / 2 + (lng - view.lng) * view.zoom, frame.y + frame.h / 2 - (lat - view.lat) * view.zoom * 1.49];
+}
+
+function insideFrame(x, y, margin) {
+  return x > frame.x - margin && x < frame.x + frame.w + margin && y > frame.y - margin && y < frame.y + frame.h + margin;
+}
+
+// ---------- Handmade marks ----------
+// A place becomes a clump of toner grains. More visits to the map = a denser, bigger clump.
+function drawStipple(x, y, count, type, seed) {
+  const random = seededRandom(seed);
+  const spread = 1.5 + Math.sqrt(count) * 1.25;
+  const grains = Math.min(150, 4 + Math.round(Math.sqrt(count) * 8));
+  for (let i = 0; i < grains; i++) {
+    const angle = random() * Math.PI * 2;
+    const reach = Math.pow(random(), 1.5) * spread * (random() > 0.96 ? 2.8 : 1);
+    const size = 0.5 + random() * 1.6;
+    const alpha = type === 1 ? 0.9 : type === 2 ? 0.6 : 0.38;
+    ctx.fillStyle = "rgba(232,229,216," + alpha + ")";
+    ctx.fillRect(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, size, size);
+  }
+}
+
+// A route request becomes a line of glue with sand stuck to it
+function drawSandLine(fromX, fromY, toX, toY, seed, weight, strength) {
+  const random = seededRandom(seed);
+  const length = Math.hypot(toX - fromX, toY - fromY);
+  const bend = (random() - 0.5) * 0.8;
+  const controlX = (fromX + toX) / 2 + (toY - fromY) * bend;
+  const controlY = (fromY + toY) / 2 - (toX - fromX) * bend;
+  const steps = Math.min(260, Math.max(8, Math.round(length / 2.2)));
+  const phase = random() * 6;
+  ctx.strokeStyle = "rgba(226,222,206," + strength * 0.55 + ")";
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  const points = [];
+  for (let i = 0; i <= steps; i++) {
+    const s = i / steps;
+    const x = (1 - s) * (1 - s) * fromX + 2 * (1 - s) * s * controlX + s * s * toX + Math.sin(s * 11 + phase) * 2.2;
+    const y = (1 - s) * (1 - s) * fromY + 2 * (1 - s) * s * controlY + s * s * toY + Math.cos(s * 8 + phase) * 2.2;
+    points.push([x, y, s]);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  for (const [x, y, s] of points) {
+    const swell = 0.5 + Math.pow(Math.abs(Math.sin(s * 5 + phase)), 6) * weight;
+    for (let g = 0; g < 2; g++) {
+      ctx.fillStyle = random() > 0.25 ? "rgba(240,237,224," + strength + ")" : "rgba(150,146,132," + strength + ")";
+      ctx.fillRect(x + (random() - 0.5) * swell * 2.4, y + (random() - 0.5) * swell * 2.4, 0.6 + random() * 1.5, 0.6 + random() * 1.5);
+    }
+  }
+}
+
+// Columns of tiny printed questions down the side of the print, built from public place names
+function drawTinyText() {
+  if (frame.w < 600) return;
+  const random = seededRandom(41);
+  ctx.font = "6px 'Courier Prime', monospace";
+  ctx.textAlign = "right";
+  const right = frame.x + frame.w - 12;
+  let y = frame.y + frame.h * 0.22;
+  let i = 0;
+  while (y < frame.y + frame.h - 20 && labels.length) {
+    const name = labels[(i * 7) % labels.length];
+    ctx.fillStyle = "rgba(230,227,214," + (0.2 + random() * 0.4) + ")";
+    ctx.fillText("how do i get to " + name.toLowerCase() + "?", right - random() * 5, y);
+    y += random() > 0.86 ? 18 : 7;
+    i++;
+  }
+  ctx.textAlign = "left";
+}
+
+function drawTape(x, y, angle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = "rgba(214,203,166,0.62)";
+  ctx.fillRect(-42, -11, 84, 22);
+  ctx.restore();
+}
+
+// ---------- The whole sheet ----------
+function draw() {
+  const ratio = canvas.width / window.innerWidth;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.drawImage(paperTexture, 0, 0);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.3)";
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = "#151513";
+  ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(frame.x, frame.y, frame.w, frame.h);
+  ctx.clip();
+  ctx.drawImage(tonerTexture, frame.x, frame.y);
+
+  if (pastedPhoto) {
+    const scale = Math.max(frame.w / pastedPhoto.width, frame.h / pastedPhoto.height);
+    ctx.globalAlpha = 0.34;
+    ctx.globalCompositeOperation = "screen";
+    ctx.drawImage(pastedPhoto, frame.x + (frame.w - pastedPhoto.width * scale) / 2, frame.y + (frame.h - pastedPhoto.height * scale) / 2, pastedPhoto.width * scale, pastedPhoto.height * scale);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  const spots = {};
+  const routes = {};
+  const named = {};
+  for (const row of rows) {
+    const [day, hour, type, lat, lng, fromLat, fromLng, label] = row;
+    if (day > currentDay || day < firstDay || !lat || !activeTypes[type]) continue;
+    const key = type + "," + lat + "," + lng;
+    if (!spots[key]) spots[key] = { lat: lat, lng: lng, type: type, count: 0 };
+    spots[key].count++;
+    if (type === 1 && fromLat) {
+      const routeKey = [fromLat, fromLng, lat, lng].join();
+      if (!routes[routeKey]) routes[routeKey] = { from: [fromLat, fromLng], to: [lat, lng], count: 0 };
+      routes[routeKey].count++;
+    }
+    if (label >= 0) {
+      if (!named[label]) named[label] = { lat: lat, lng: lng, name: labels[label], count: 0 };
+      named[label].count++;
+    }
+  }
+
+  for (const spot of Object.values(spots)) {
+    const [x, y] = project(spot.lat, spot.lng);
+    if (insideFrame(x, y, 20)) drawStipple(x, y, spot.count, spot.type, spot.lat * 100000 + spot.lng * 7000 + spot.type);
+  }
+
+  if (page !== 1) {
+    const strong = page === 2 || page === 4;
+    for (const route of Object.values(routes)) {
+      const [fromX, fromY] = project(...route.from);
+      const [toX, toY] = project(...route.to);
+      const far = distanceKm(...route.from, ...route.to) > 100;
+      if (page === 4 && !far) continue;
+      drawSandLine(fromX, fromY, toX, toY, route.from[0] * 9000 + route.to[1] * 50000, 1.5 + Math.sqrt(route.count), strong ? 0.75 : 0.34);
+    }
+  }
+
+  drawTinyText();
+
+  ctx.font = "italic 14px 'EB Garamond', serif";
+  const taken = [];
+  for (const [name, lat, lng] of CITIES) {
+    const [x, y] = project(lat, lng);
+    if (!insideFrame(x, y, -20) || taken.some(p => Math.abs(p[0] - x) < 80 && Math.abs(p[1] - y) < 22)) continue;
+    taken.push([x, y]);
+    const width = ctx.measureText(name).width;
+    ctx.fillStyle = "#e9e5d8";
+    ctx.fillRect(x + 9, y - 22, width + 10, 17);
+    ctx.fillStyle = "#161513";
+    ctx.fillText(name, x + 14, y - 9);
+    ctx.fillStyle = "#e9e5d8";
+    ctx.fillRect(x, y - 6, 10, 1);
+  }
+
+  namedSpots = Object.values(named).map(spot => {
+    const [x, y] = project(spot.lat, spot.lng);
+    return { x: x, y: y, name: spot.name, count: spot.count };
+  });
+
+  // A bright bar passes over the print when the page turns, like a copier lamp
+  const progress = (performance.now() - pageTurnedAt) / 900;
+  if (progress < 1) {
+    const barY = frame.y + frame.h * progress;
+    const lamp = ctx.createLinearGradient(0, barY - 70, 0, barY + 8);
+    lamp.addColorStop(0, "rgba(245,244,230,0)");
+    lamp.addColorStop(1, "rgba(245,244,230,0.45)");
+    ctx.fillStyle = lamp;
+    ctx.fillRect(frame.x, barY - 70, frame.w, 78);
+  }
+  ctx.restore();
+
+  // One red thread, from the paper into the print
+  const random = seededRandom(300 + page);
+  let x = frame.x + frame.w * (0.25 + page * 0.09);
+  let y = 0;
+  ctx.strokeStyle = "#b3261e";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  while (y < frame.y + frame.h * 0.3) {
+    x += (random() - 0.45) * 16;
+    y += 4 + random() * 9;
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  drawTape(frame.x + 22, frame.y + 14, -0.7);
+  drawTape(frame.x + frame.w - 22, frame.y + 14, 0.72);
+
+  ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
+  ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+// The daily rhythm, drawn like ink scratches around a thumbprint
+function drawInkClock(holder) {
+  const clock = newCanvas(560, 560);
+  holder.appendChild(clock);
+  const c = clock.getContext("2d");
+  const hours = new Array(24).fill(0);
+  rows.filter(r => r[2] === 1).forEach(r => hours[r[1]]++);
+  const highest = Math.max(...hours);
+  const random = seededRandom(17);
+  c.strokeStyle = "#161513";
+  for (let hour = 0; hour < 24; hour++) {
+    const strokes = Math.round(hours[hour] / highest * 60);
+    for (let i = 0; i < strokes; i++) {
+      const angle = (hour + random() * 0.8) / 24 * Math.PI * 2 - Math.PI / 2;
+      const length = 40 + hours[hour] / highest * 140 * (0.55 + random() * 0.45);
+      c.lineWidth = 0.5 + random() * 1.8;
+      c.globalAlpha = 0.25 + random() * 0.6;
+      c.beginPath();
+      c.moveTo(280 + Math.cos(angle) * 60, 280 + Math.sin(angle) * 60);
+      c.lineTo(280 + Math.cos(angle) * (60 + length), 280 + Math.sin(angle) * (60 + length));
+      c.stroke();
+    }
+  }
+  c.globalAlpha = 1;
+  c.fillStyle = "#161513";
+  c.font = "26px 'Courier Prime', monospace";
+  c.textAlign = "center";
+  for (const hour of [0, 6, 12, 18]) {
+    const angle = hour / 24 * Math.PI * 2 - Math.PI / 2;
+    c.fillText(hour + "h", 280 + Math.cos(angle) * 256, 289 + Math.sin(angle) * 256);
+  }
+}
+
+function addReceipt(holder, directions, located, far) {
+  const receipt = document.createElement("div");
+  receipt.className = "receipt";
+  function addLine(left, right) {
+    const line = document.createElement("div");
+    const a = document.createElement("span");
+    const b = document.createElement("span");
+    a.textContent = left;
+    b.textContent = right;
+    line.append(a, b);
+    receipt.appendChild(line);
+  }
+  function addRule() { receipt.appendChild(document.createElement("hr")); }
+  addLine("RECEIPT OF WANTING", "");
+  addLine(dateText(0) + " – " + dateText(newestDay), "");
+  addRule();
+  addLine("entries", rows.length.toLocaleString("en-US"));
+  addLine("route requests", directions.length.toLocaleString("en-US"));
+  addLine("on this map", located.length.toLocaleString("en-US"));
+  addLine("over 150 km", String(far.length));
+  addRule();
+  const totals = {};
+  directions.filter(r => r[7] >= 0).forEach(r => totals[r[7]] = (totals[r[7]] || 0) + 1);
+  Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([index, count]) => addLine(labels[index].slice(0, 24), count + "x"));
+  addRule();
+  addLine("PROOF YOU WENT", "NONE");
+  holder.appendChild(receipt);
+}
+
+function showPage(number) {
+  page = number;
+  const directions = rows.filter(r => r[2] === 1);
+  const located = directions.filter(r => r[3]);
+  const near = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) < 25);
+  const far = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) > 150);
+  const hours = new Array(24).fill(0);
+  directions.forEach(r => hours[r[1]]++);
+  const peak = hours.indexOf(Math.max(...hours));
+
+  const texts = [
+    [rows.length.toLocaleString("en-US"), "times, I asked a map something.", "It kept every single question.", "did I forget? it didn't."],
+    ["", "This is the shape of my curiosity.", "Every clump of toner is a place I searched for or looked at. The denser it is, the more often I came back to it.", "looks like a stain. it's me."],
+    [Math.round(near.length / located.length * 100) + " %", "of my routes point close to home.", "Share of mapped route requests ending within 25 km of the Dachau–Munich area.", "how big is my world, really?"],
+    [peak + ":00", "is when I most often ask the way.", "All route requests, by hour of the day.", "leaving, or just thinking about it?"],
+    [String(far.length), "times, I looked far away.", "Route requests to places more than 150 km out. A request is a wish, not a trip.", "which ones did you actually take?"],
+    ["", "Here is what it knows.", "Drag, scroll, hover, replay. Or paste in one of your own photos.", ""]
+  ];
+  const [big, line, small, hand] = texts[number];
+  element("big").textContent = big;
+  element("line").textContent = line;
+  element("small").textContent = small;
+  element("hand").textContent = hand;
+  element("extra").innerHTML = "";
+  element("count").textContent = "plate " + (number + 1) + "/" + PAGES;
+  element("back").disabled = number === 0;
+  element("next").textContent = number === PAGES - 1 ? "start again ↺" : "turn the page →";
+  element("controls").style.display = number === 5 ? "flex" : "none";
+
+  firstDay = 0;
+  lastDay = newestDay;
+  currentDay = newestDay;
+  playing = false;
+  element("play").textContent = "play";
+  activeTypes = { 1: true, 2: true, 3: true };
+
+  if (number === 0) { flyTo(48.18, 11.5, 1.0); currentDay = 0; playing = true; }
+  if (number === 1) { flyTo(48.19, 11.49, 0.42); }
+  if (number === 2) { flyTo(48.1, 11.5, 1.2); }
+  if (number === 3) { flyTo(48.19, 11.49, 0.65); activeTypes = { 1: true, 2: false, 3: false }; drawInkClock(element("extra")); }
+  if (number === 4) { flyTo(48.3, 10.5, 19); activeTypes = { 1: true, 2: false, 3: false }; }
+  if (number === 5) { flyTo(48.18, 11.5, 1.0); addReceipt(element("extra"), directions, located, far); element("range").value = "all"; element("slider").value = 1000; }
+
+  element("words").scrollTop = 0;
+  document.querySelectorAll(".type").forEach(b => b.classList.toggle("off", !activeTypes[b.dataset.type]));
+  element("date").textContent = dateText(currentDay);
+  pageTurnedAt = performance.now();
+  needsRedraw = true;
+}
+
+function animate() {
+  const moving = Math.abs(target.zoom - view.zoom) > 0.5 || Math.abs(target.lat - view.lat) > 0.0002 || Math.abs(target.lng - view.lng) > 0.0002;
+  if (moving) {
+    view.lat += (target.lat - view.lat) * 0.1;
+    view.lng += (target.lng - view.lng) * 0.1;
+    view.zoom *= Math.pow(target.zoom / view.zoom, 0.1);
+    needsRedraw = true;
+  }
+  if (playing) {
+    currentDay = Math.min(lastDay, currentDay + Math.max(1, (lastDay - firstDay) / 260));
+    element("date").textContent = dateText(currentDay);
+    element("slider").value = (currentDay - firstDay) / (lastDay - firstDay) * 1000;
+    if (currentDay >= lastDay) { playing = false; element("play").textContent = "play"; }
+    needsRedraw = true;
+  }
+  if (performance.now() - pageTurnedAt < 1000) needsRedraw = true;
+  if (needsRedraw) { needsRedraw = false; draw(); }
+  requestAnimationFrame(animate);
+}
+
+element("next").onclick = () => showPage((page + 1) % PAGES);
+element("back").onclick = () => showPage(Math.max(0, page - 1));
+document.addEventListener("keydown", event => {
+  if (event.target.tagName === "INPUT" || event.target.tagName === "SELECT") return;
+  if (event.key === "ArrowRight") element("next").click();
+  if (event.key === "ArrowLeft") element("back").click();
+});
+element("play").onclick = () => {
+  if (!playing && currentDay >= lastDay) currentDay = firstDay;
+  playing = !playing;
+  element("play").textContent = playing ? "pause" : "play";
+};
+element("slider").oninput = event => {
+  playing = false;
+  element("play").textContent = "play";
+  currentDay = firstDay + (lastDay - firstDay) * event.target.value / 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+element("range").onchange = event => {
+  const value = event.target.value;
+  const dayOf = text => Math.round((new Date(text + "T00:00:00Z") - startDate) / 86400000);
+  if (value === "all") { firstDay = 0; lastDay = newestDay; }
+  else { firstDay = Math.max(0, dayOf(value + "-01-01")); lastDay = Math.min(newestDay, dayOf(value + "-12-31")); }
+  currentDay = lastDay;
+  playing = false;
+  element("slider").value = 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+document.querySelectorAll(".type").forEach(button => {
+  button.onclick = () => {
+    const type = button.dataset.type;
+    activeTypes[type] = !activeTypes[type];
+    button.classList.toggle("off", !activeTypes[type]);
+    needsRedraw = true;
+  };
+});
+element("photo").onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const image = new Image();
+    image.onload = () => { pastedPhoto = photocopy(image); needsRedraw = true; };
+    image.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+let dragStart = null;
+canvas.onpointerdown = event => {
+  if (!insideFrame(event.clientX, event.clientY, 0)) return;
+  dragStart = [event.clientX, event.clientY];
+  canvas.setPointerCapture(event.pointerId);
+};
+canvas.onpointerup = () => { dragStart = null; };
+canvas.onpointercancel = () => { dragStart = null; };
+canvas.onpointermove = event => {
+  if (dragStart) {
+    view.lng -= (event.clientX - dragStart[0]) / view.zoom;
+    view.lat += (event.clientY - dragStart[1]) / view.zoom / 1.49;
+    target = { ...view };
+    dragStart = [event.clientX, event.clientY];
+    needsRedraw = true;
+    return;
+  }
+  const hit = namedSpots.find(p => Math.hypot(p.x - event.clientX, p.y - event.clientY) < 9 && insideFrame(p.x, p.y, 0));
+  const tag = element("tag");
+  tag.style.display = hit ? "block" : "none";
+  if (hit) {
+    tag.textContent = hit.name + " · asked " + hit.count + "x";
+    tag.style.left = Math.min(event.clientX + 12, window.innerWidth - 260) + "px";
+    tag.style.top = (event.clientY + 12) + "px";
+  }
+};
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  const factor = event.deltaY < 0 ? 1.15 : 0.87;
+  target.zoom = Math.max(15, Math.min(12000, target.zoom * factor));
+}, { passive: false });
+window.addEventListener("resize", () => { resize(); showPage(page); });
+
+async function start() {
+  const response = await fetch("data.json");
+  const data = await response.json();
+  rows = data.rows;
+  labels = data.labels;
+  startDate = new Date(data.start + "T00:00:00Z");
+  newestDay = rows[rows.length - 1][0];
+  element("range").add(new Option("all years", "all"));
+  const newestYear = new Date(startDate.getTime() + newestDay * 86400000).getUTCFullYear();
+  for (let year = newestYear; year >= 2020; year--) element("range").add(new Option(year, year));
+  grainTile = makeGrain();
+  resize();
+  showPage(0);
+  view = { ...target };
+  animate();
+  document.fonts.ready.then(() => { needsRedraw = true; });
+}
+start().catch(error => { element("line").textContent = "Could not load data.json"; element("small").textContent = error.message; });
+</script>
+</body>
+</html>

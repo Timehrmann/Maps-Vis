@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where I Wanted to Go</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #05070d; color: #eef1f7; font-family: system-ui, sans-serif; overflow: hidden; height: 100vh; }
+  canvas#map { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  #story { position: fixed; left: 24px; top: 24px; width: min(380px, calc(100vw - 48px)); background: rgba(10,14,24,.82); border: 1px solid #222b40; border-radius: 14px; padding: 20px; }
+  #kicker { font-size: 12px; color: #8d99b5; }
+  #big { font-size: 54px; font-weight: 800; line-height: 1.05; margin: 6px 0; color: #ffb347; }
+  #title { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+  #text { font-size: 14px; line-height: 1.5; color: #c3cbdd; }
+  #extra { margin-top: 12px; }
+  #extra canvas { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
+  ol { padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  nav { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+  button, select { background: #1a2238; color: #eef1f7; border: 1px solid #2e3a5a; border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+  button.off { opacity: .35; }
+  #dots { margin-left: auto; font-size: 12px; color: #8d99b5; }
+  #controls { position: fixed; left: 24px; right: 24px; bottom: 18px; display: none; gap: 10px; flex-wrap: wrap; align-items: center; background: rgba(10,14,24,.85); border: 1px solid #222b40; border-radius: 14px; padding: 12px; }
+  #slider { flex: 1; min-width: 160px; accent-color: #ffb347; }
+  #date { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 90px; }
+  #tip { position: fixed; display: none; pointer-events: none; background: #eef1f7; color: #05070d; border-radius: 6px; padding: 5px 9px; font-size: 12px; font-weight: 600; }
+  @media (max-width: 600px) { #story { top: auto; bottom: 12px; left: 12px; max-height: 55vh; overflow: auto; } body.explore #story { top: 12px; bottom: auto; max-height: 30vh; } #big { font-size: 38px; } #controls { left: 12px; right: 12px; bottom: 12px; } }
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+
+<div id="story">
+  <div id="kicker"></div>
+  <div id="big"></div>
+  <div id="title">Loading data…</div>
+  <div id="text"></div>
+  <div id="extra"></div>
+  <nav>
+    <button id="back">Back</button>
+    <button id="next">Next</button>
+    <span id="dots"></span>
+  </nav>
+</div>
+
+<div id="controls">
+  <button id="play">Play</button>
+  <select id="range"></select>
+  <input id="slider" type="range" min="0" max="1000" value="1000">
+  <span id="date"></span>
+  <button class="type" data-type="1" style="color:#ffb347">Directions</button>
+  <button class="type" data-type="2" style="color:#5ee6d0">Searches</button>
+  <button class="type" data-type="3" style="color:#9d8cff">Places viewed</button>
+</div>
+<div id="tip"></div>
+
+<script>
+// Each data row: [dayNumber, hour, type, lat, lng, fromLat, fromLng, labelIndex]
+const COLORS = { 1: "255,179,71", 2: "94,230,208", 3: "157,140,255" };
+const CITIES = [["Munich",48.137,11.575],["Dachau",48.260,11.434],["Augsburg",48.371,10.898],["Garmisch",47.492,11.096],["Innsbruck",47.269,11.404],["Stuttgart",48.776,9.183],["Berlin",52.52,13.405],["Cologne",50.937,6.96],["Budapest",47.498,19.04],["Barcelona",41.387,2.17],["Paris",48.857,2.352],["Vienna",48.208,16.373],["Milan",45.464,9.19],["Rome",41.902,12.496],["London",51.507,-0.128]];
+
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+let rows = [];
+let labels = [];
+let startDate;
+let lastDay = 0;
+let newestDay = 0;
+
+// The camera: center of the view and zoom (pixels per degree of longitude)
+let view = { lat: 48.19, lng: 11.48, zoom: 900 };
+let target = { lat: 48.19, lng: 11.48, zoom: 900 };
+
+let scene = 0;
+let currentDay = 0;
+let firstDay = 0;
+let playing = false;
+let activeTypes = { 1: true, 2: true, 3: true };
+let needsRedraw = true;
+let hoverPoints = [];
+
+function element(id) {
+  return document.getElementById(id);
+}
+
+function dateText(day) {
+  const date = new Date(startDate.getTime() + day * 86400000);
+  return date.toLocaleDateString("en-GB", { month: "short", year: "numeric", day: "numeric", timeZone: "UTC" });
+}
+
+function distanceKm(latA, lngA, latB, lngB) {
+  const north = (latA - latB) * 111;
+  const east = (lngA - lngB) * 74;
+  return Math.sqrt(north * north + east * east);
+}
+
+// Turn latitude/longitude into screen pixels
+function project(lat, lng) {
+  const x = window.innerWidth / 2 + (lng - view.lng) * view.zoom;
+  const y = window.innerHeight / 2 - (lat - view.lat) * view.zoom * 1.49;
+  return [x, y];
+}
+
+// Zoom level that fits a given width in degrees. On wide screens leave room for the story card.
+function flyTo(lat, lng, degreesWide) {
+  const isWide = window.innerWidth > 600;
+  const usableWidth = isWide ? window.innerWidth - 420 : window.innerWidth;
+  const zoom = Math.min(usableWidth / degreesWide, window.innerHeight / (degreesWide * 1.2));
+  const shift = isWide ? 200 / zoom : 0;
+  target = { lat: lat, lng: lng - shift, zoom: zoom };
+}
+
+function draw() {
+  const ratio = window.devicePixelRatio || 1;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#05070d";
+  ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+  // "lighter" adds colors together, so busy places glow
+  ctx.globalCompositeOperation = "lighter";
+  hoverPoints = [];
+  const arcsSeen = {};
+  const labelSeen = {};
+  const spots = {};
+
+  for (const row of rows) {
+    const [day, hour, type, lat, lng, fromLat, fromLng, label] = row;
+    if (day > currentDay || day < firstDay || !lat || !activeTypes[type]) continue;
+    const [x, y] = project(lat, lng);
+
+    // Draw an arc from where the phone was to the requested destination
+    if (type === 1 && fromLat && scene !== 1) {
+      const key = [fromLat, fromLng, lat, lng].join();
+      if (!arcsSeen[key]) {
+        arcsSeen[key] = true;
+        const [fx, fy] = project(fromLat, fromLng);
+        const bend = 0.18;
+        ctx.strokeStyle = "rgba(" + COLORS[1] + "," + (scene === 2 || scene === 4 ? 0.28 : 0.12) + ")";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.quadraticCurveTo((fx + x) / 2 + (y - fy) * bend, (fy + y) / 2 - (x - fx) * bend, x, y);
+        ctx.stroke();
+      }
+    }
+
+    if (x < -20 || y < -20 || x > window.innerWidth + 20 || y > window.innerHeight + 20) continue;
+
+    // Collect all moments at the same spot, so we draw one glow per spot
+    const spotKey = type + "," + lat + "," + lng;
+    if (!spots[spotKey]) spots[spotKey] = { x: x, y: y, type: type, count: 0, fresh: false };
+    spots[spotKey].count += 1;
+    if (playing && currentDay - day < 20) spots[spotKey].fresh = true;
+
+    if (label >= 0) {
+      if (!labelSeen[label]) labelSeen[label] = { x: x, y: y, count: 0, name: labels[label] };
+      labelSeen[label].count += 1;
+    }
+  }
+
+  // Busy spots get a bigger glow
+  // Normal blending keeps the three colors apart. Directions are drawn last, on top.
+  ctx.globalCompositeOperation = "source-over";
+  for (const spot of Object.values(spots).sort((a, b) => b.type - a.type)) {
+    const radius = 1.2 + Math.log2(1 + spot.count) * 0.9 + (spot.fresh ? 3 : 0);
+    const color = COLORS[spot.type];
+    ctx.fillStyle = "rgba(" + color + ",0.07)";
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, radius * 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(" + color + "," + (spot.fresh ? 0.95 : 0.7) + ")";
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.font = "12px system-ui";
+  ctx.fillStyle = "#7d89a8";
+  const used = [];
+  for (const [name, lat, lng] of CITIES) {
+    const [x, y] = project(lat, lng);
+    if (used.some(p => Math.abs(p[0] - x) < 70 && Math.abs(p[1] - y) < 16)) continue;
+    used.push([x, y]);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#05070d";
+    ctx.strokeText("+ " + name, x - 3, y + 4);
+    ctx.fillStyle = "#e6ebf7";
+    ctx.fillText("+ " + name, x - 3, y + 4);
+  }
+  hoverPoints = Object.values(labelSeen);
+}
+
+// 24-hour radial clock: orange = weekdays, turquoise = weekend
+function drawClock(holder) {
+  const clock = document.createElement("canvas");
+  clock.width = 600;
+  clock.height = 600;
+  holder.appendChild(clock);
+  const c = clock.getContext("2d");
+  const week = new Array(24).fill(0);
+  const weekend = new Array(24).fill(0);
+  for (const row of rows) {
+    if (row[2] !== 1) continue;
+    const weekday = new Date(startDate.getTime() + row[0] * 86400000).getUTCDay();
+    if (weekday === 0 || weekday === 6) weekend[row[1]] += 1 / 2;
+    else week[row[1]] += 1 / 5;
+  }
+  const highest = Math.max(...week, ...weekend);
+  for (let hour = 0; hour < 24; hour++) {
+    const angle = (hour / 24) * Math.PI * 2 - Math.PI / 2;
+    const bars = [[week[hour], "#ffb347", 0.01], [weekend[hour], "#5ee6d0", 0.13]];
+    for (const [value, color, offset] of bars) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(300, 300, 70 + (value / highest) * 180, angle + offset, angle + offset + 0.11);
+      c.arc(300, 300, 70, angle + offset + 0.11, angle + offset, true);
+      c.fill();
+    }
+  }
+  c.fillStyle = "#c3cbdd";
+  c.font = "26px system-ui";
+  c.textAlign = "center";
+  for (const hour of [0, 6, 12, 18]) {
+    const angle = (hour / 24) * Math.PI * 2 - Math.PI / 2;
+    c.fillText(hour + "h", 300 + Math.cos(angle) * 280, 309 + Math.sin(angle) * 280);
+  }
+}
+
+function topPlaces(count) {
+  const totals = {};
+  for (const row of rows) {
+    if (row[2] === 1 && row[7] >= 0) totals[row[7]] = (totals[row[7]] || 0) + 1;
+  }
+  return Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, count).map(e => [labels[e[0]], e[1]]);
+}
+
+function showScene(number) {
+  scene = number;
+  const directions = rows.filter(r => r[2] === 1);
+  const located = directions.filter(r => r[3]);
+  const near = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) < 25);
+  const hours = new Array(24).fill(0);
+  directions.forEach(r => hours[r[1]] += 1);
+  const peak = hours.indexOf(Math.max(...hours));
+  const far = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) > 150);
+
+  element("extra").innerHTML = "";
+  element("controls").style.display = "none";
+  document.body.classList.remove("explore");
+  activeTypes = { 1: true, 2: true, 3: true };
+  firstDay = 0;
+  lastDay = newestDay;
+  currentDay = lastDay;
+  playing = false;
+
+  const content = [
+    ["Google Maps activity, " + dateText(0) + " to " + dateText(lastDay), rows.length.toLocaleString("en-US"), "Moments I asked a map something", "Every search, route request and place view. Watch them build up over time."],
+    ["Zoom: Munich and Dachau", "", "Seven years of curiosity", "Each dot is a place I searched for or looked at."],
+    ["Directions requests", Math.round(near.length / located.length * 100) + " %", "stay within 25 km", "Share of mapped route requests with a destination close to the Dachau–Munich area. Arcs appear where the starting point is known."],
+    ["Daily rhythm", peak + ":00", "is my peak hour for directions", "Average per day. Orange: weekdays. Turquoise: weekends."],
+    ["Breaking out", far.length.toLocaleString("en-US"), "route requests went over 150 km away", "These are intentions to travel, not proof that the trip happened."],
+    ["Free exploration", "", "Your turn", "Drag to move, scroll to zoom, hover over dots for names, and replay the timeline."]
+  ][number];
+
+  element("kicker").textContent = content[0];
+  element("big").textContent = content[1];
+  element("title").textContent = content[2];
+  element("text").textContent = content[3];
+  element("dots").textContent = (number + 1) + " / 6";
+  element("back").disabled = number === 0;
+  element("next").textContent = number === 5 ? "Restart" : "Next";
+
+  if (number === 0) { flyTo(48.17, 11.5, 1.1); currentDay = 0; playing = true; }
+  if (number === 1) { flyTo(48.19, 11.49, 0.45); }
+  if (number === 2) {
+    flyTo(48.12, 11.45, 1.0);
+    const list = document.createElement("ol");
+    for (const [name, count] of topPlaces(5)) {
+      const item = document.createElement("li");
+      item.textContent = name + " (" + count + ")";
+      list.appendChild(item);
+    }
+    element("extra").appendChild(list);
+  }
+  if (number === 3) { flyTo(48.19, 11.49, 0.7); activeTypes = { 1: true, 2: false, 3: false }; drawClock(element("extra")); }
+  if (number === 4) { flyTo(48.3, 10.5, 20); activeTypes = { 1: true, 2: false, 3: false }; }
+  if (number === 5) {
+    flyTo(48.17, 11.5, 1.1);
+    document.body.classList.add("explore");
+    element("controls").style.display = "flex";
+    element("range").value = "all";
+    element("slider").value = 1000;
+  }
+  document.querySelectorAll(".type").forEach(b => b.classList.toggle("off", !activeTypes[b.dataset.type]));
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+}
+
+function animate() {
+  const moving = Math.abs(target.zoom - view.zoom) > 0.5 || Math.abs(target.lat - view.lat) > 0.0002 || Math.abs(target.lng - view.lng) > 0.0002;
+  if (moving) {
+    view.lat += (target.lat - view.lat) * 0.07;
+    view.lng += (target.lng - view.lng) * 0.07;
+    view.zoom *= Math.pow(target.zoom / view.zoom, 0.07);
+    needsRedraw = true;
+  }
+  if (playing) {
+    currentDay = Math.min(lastDay, currentDay + Math.max(1, (lastDay - firstDay) / 600));
+    element("date").textContent = dateText(currentDay);
+    element("slider").value = (currentDay - firstDay) / (lastDay - firstDay) * 1000;
+    if (scene === 0) element("kicker").textContent = "Up to " + dateText(currentDay);
+    if (currentDay >= lastDay) { playing = false; element("play").textContent = "Play"; }
+    needsRedraw = true;
+  }
+  if (needsRedraw) { draw(); needsRedraw = false; }
+  requestAnimationFrame(animate);
+}
+
+function resize() {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = window.innerWidth * ratio;
+  canvas.height = window.innerHeight * ratio;
+  needsRedraw = true;
+}
+
+element("next").onclick = () => showScene((scene + 1) % 6);
+element("back").onclick = () => showScene(Math.max(0, scene - 1));
+document.addEventListener("keydown", event => {
+  if (event.target.tagName === "INPUT" || event.target.tagName === "SELECT") return;
+  if (event.key === "ArrowRight") element("next").click();
+  if (event.key === "ArrowLeft") element("back").click();
+});
+
+element("play").onclick = () => {
+  if (!playing && currentDay >= lastDay) currentDay = firstDay;
+  playing = !playing;
+  element("play").textContent = playing ? "Pause" : "Play";
+  needsRedraw = true;
+};
+element("slider").oninput = event => {
+  playing = false;
+  element("play").textContent = "Play";
+  currentDay = firstDay + (lastDay - firstDay) * event.target.value / 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+element("range").onchange = event => {
+  const value = event.target.value;
+  const dayOf = text => Math.round((new Date(text + "T00:00:00Z") - startDate) / 86400000);
+  const newest = newestDay;
+  if (value === "all") { firstDay = 0; lastDay = newest; }
+  else if (value === "recent") { firstDay = newest - 365; lastDay = newest; }
+  else { firstDay = Math.max(0, dayOf(value + "-01-01")); lastDay = Math.min(newest, dayOf(value + "-12-31")); }
+  currentDay = lastDay;
+  playing = false;
+  element("slider").value = 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+
+document.querySelectorAll(".type").forEach(button => {
+  button.onclick = () => {
+    const type = button.dataset.type;
+    activeTypes[type] = !activeTypes[type];
+    button.classList.toggle("off", !activeTypes[type]);
+    needsRedraw = true;
+  };
+});
+
+let dragStart = null;
+canvas.onpointerdown = event => { dragStart = [event.clientX, event.clientY]; canvas.setPointerCapture(event.pointerId); };
+canvas.onpointerup = () => { dragStart = null; };
+canvas.onpointermove = event => {
+  if (dragStart) {
+    view.lng -= (event.clientX - dragStart[0]) / view.zoom;
+    view.lat += (event.clientY - dragStart[1]) / view.zoom / 1.49;
+    target = { ...view };
+    dragStart = [event.clientX, event.clientY];
+    needsRedraw = true;
+    return;
+  }
+  const hit = hoverPoints.find(p => Math.hypot(p.x - event.clientX, p.y - event.clientY) < 8);
+  const tip = element("tip");
+  tip.style.display = hit ? "block" : "none";
+  if (hit) {
+    tip.textContent = hit.name + " · " + hit.count + "×";
+    tip.style.left = Math.min(event.clientX + 12, window.innerWidth - 220) + "px";
+    tip.style.top = (event.clientY + 12) + "px";
+  }
+};
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  const factor = event.deltaY < 0 ? 1.15 : 0.87;
+  target.zoom = Math.max(15, Math.min(20000, target.zoom * factor));
+}, { passive: false });
+window.addEventListener("resize", resize);
+
+async function start() {
+  const response = await fetch("data.json");
+  const data = await response.json();
+  rows = data.rows;
+  labels = data.labels;
+  startDate = new Date(data.start + "T00:00:00Z");
+  newestDay = rows[rows.length - 1][0];
+  lastDay = newestDay;
+  const newestYear = new Date(startDate.getTime() + lastDay * 86400000).getUTCFullYear();
+  const options = [["all", "All years"], ["recent", "Last 12 months"]];
+  for (let year = newestYear; year >= 2020; year--) options.push([String(year), String(year)]);
+  for (const [value, text] of options) element("range").add(new Option(text, value));
+  resize();
+  showScene(0);
+  view = { ...target };
+  animate();
+}
+start().catch(error => { element("title").textContent = "Could not load data.json"; element("text").textContent = error.message; });
+</script>
+</body>
+</html>

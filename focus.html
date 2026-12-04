@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asking Is Not Going</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@800;900&family=Courier+Prime:wght@400;700&family=display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { --ink: #ecebe4; --back: #0c0c0d; background: var(--back); color: var(--ink); height: 100vh; overflow: hidden; font-family: "Space Mono", monospace; }
+  body.light { --ink: #121213; --back: #e8e6de; }
+  canvas#sheet { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+  h1 { position: fixed; left: 4vw; top: 5vh; max-width: 62vw; pointer-events: none; font-family: "Inter Tight", Helvetica, sans-serif; font-weight: 500; font-size: clamp(30px, 4vw, 62px); line-height: 1; letter-spacing: -.035em; text-shadow: 0 0 20px var(--back), 0 0 10px var(--back), 0 0 4px var(--back); }
+  button, select, label.file { font-family: "Space Mono", monospace; font-size: 12px; background: var(--back); border: 1px solid transparent; color: var(--ink); cursor: pointer; padding: 7px 10px; }
+  button:hover, label.file:hover { border-color: var(--ink); }
+  button:disabled, button.off { opacity: .3; }
+  :focus-visible { outline: 1px solid var(--ink); }
+  nav { position: fixed; right: 3vw; top: 5vh; display: flex; gap: 4px; }
+  #controls { position: fixed; left: 4vw; right: 4vw; bottom: 3vh; display: none; gap: 8px; flex-wrap: wrap; align-items: center; background: var(--back); padding: 6px; }
+  #slider { flex: 1; min-width: 120px; accent-color: var(--ink); height: 2px; }
+  #date { font-size: 12px; min-width: 100px; }
+  #photo { display: none; }
+  #tag { position: fixed; display: none; pointer-events: none; font-size: 11px; background: var(--ink); color: var(--back); padding: 4px 8px; }
+  @media (max-width: 760px) { h1 { max-width: 92vw; } nav { top: auto; bottom: 14px; } #controls { bottom: 62px; } }
+  /* No text on screen. Headlines stay readable for screen readers only. */
+  h1 { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #back, #next, #play, #date, #range, .type, label.file { display: none; }
+  #theme { width: 14px; height: 14px; padding: 0; border-radius: 50%; background: var(--ink); }
+  #controls { background: none; }
+  canvas#sheet { cursor: pointer; }
+  /* One small caption per scene */
+  h1 { width: auto; height: auto; overflow: visible; clip-path: none; top: auto; left: 4vw; bottom: 9vh; max-width: min(560px, 90vw); font-size: clamp(18px, 1.8vw, 26px); line-height: 1.2; letter-spacing: -.01em; }
+  h1.fade { animation: appear 1.2s ease both; }
+  @keyframes appear { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { h1.fade { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="sheet"></canvas>
+
+<h1 id="headline">Developing…</h1>
+<nav>
+  <button id="back" aria-label="Previous page">←</button>
+  <button id="next" aria-label="Next page">→</button>
+  <button id="theme" aria-label="Switch light and dark"></button>
+</nav>
+
+<div id="controls">
+  <button id="play">play</button>
+  <select id="range" aria-label="Year"></select>
+  <input id="slider" type="range" min="0" max="1000" value="1000" aria-label="Timeline">
+  <span id="date"></span>
+  <button class="type" data-type="1">routes</button>
+  <button class="type" data-type="2">searches</button>
+  <button class="type" data-type="3">views</button>
+  <label class="file">paste in a photo<input id="photo" type="file" accept="image/*"></label>
+</div>
+<div id="tag"></div>
+
+<script>
+// Each data row: [dayNumber, hour, type, lat, lng, fromLat, fromLng, labelIndex]
+const CITIES = [["Munich",48.137,11.575],["Dachau",48.260,11.434],["Augsburg",48.371,10.898],["Garmisch",47.492,11.096],["Innsbruck",47.269,11.404],["Stuttgart",48.776,9.183],["Berlin",52.52,13.405],["Cologne",50.937,6.96],["Budapest",47.498,19.04],["Barcelona",41.387,2.17],["Paris",48.857,2.352],["Vienna",48.208,16.373],["Milan",45.464,9.19],["Rome",41.902,12.496],["London",51.507,-0.128]];
+const PAGES = 8;
+// Scenes: 0 hook, 1 volume, 2 close to home, 3 clock, 4 far away, 5 Strava, 6 only asked, 7 explore
+// Dark mode: light dots on black. Light mode: black dots on off-white.
+const THEMES = {
+  dark: { back: "#0c0c0d", ink: "236,235,228" },
+  light: { back: "#e8e6de", ink: "18,18,19" }
+};
+// Size of one halftone cell in screen pixels
+const CELL = 5;
+// The one accent color: only used for the thing the caption talks about
+// Press the C key to try the next one. The first entry is the default.
+const ACCENTS = [
+  "206,255,46",  // acid lime (yellow)
+  "255,62,165",  // fluorescent pink
+  "138,116,255", // ultraviolet
+  "64,255,196"   // phosphor mint
+];
+let accentNumber = 0;
+let ACCENT = ACCENTS[accentNumber];
+// The middle of the Dachau–Munich area (not an exact address)
+const HOME = { lat: 48.2, lng: 11.48 };
+// Scenes with a highlight: 2 = close to home, 3 = clock, 4 = far away
+const ACCENT_PAGES = [2, 3, 4, 5, 6, 7];
+// Strava tracks: [{ day, type, km, segments: [[[lat, lng], ...], ...] }]
+let tracks = [];
+// First day of the Strava recordings, used to compare the same months
+let stravaFirstDay = 0;
+const MORPH_TIME = 2200;
+// The data is first drawn in white on this tiny hidden canvas, then printed as dots
+const buffer = document.createElement("canvas");
+const bufferCtx = buffer.getContext("2d", { willReadFrequently: true });
+let mouse = { x: -999, y: -999 };
+let themeName = "dark";
+let theme = THEMES.dark;
+
+const canvas = document.getElementById("sheet");
+const ctx = canvas.getContext("2d");
+
+let rows = [];
+let labels = [];
+let startDate;
+let newestDay = 0;
+let firstDay = 0;
+let lastDay = 0;
+let currentDay = 0;
+let page = 0;
+let playing = false;
+let activeTypes = { 1: true, 2: true, 3: true };
+let needsRedraw = true;
+let view = { lat: 48.19, lng: 11.48, zoom: 700 };
+let target = { lat: 48.19, lng: 11.48, zoom: 700 };
+let frame = { x: 0, y: 0, w: 100, h: 100 };
+let grainTile;
+let pastedPhoto = null;
+let namedSpots = [];
+let pageTurnedAt = 0;
+
+function element(id) { return document.getElementById(id); }
+
+// A random generator with a seed: the same seed always gives the same "handmade" marks, so nothing flickers
+function seededRandom(seed) {
+  let state = Math.abs(Math.floor(seed)) % 2147483646 + 1;
+  return function () {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+function dateText(day) {
+  const date = new Date(startDate.getTime() + day * 86400000);
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function distanceKm(latA, lngA, latB, lngB) {
+  return Math.hypot((latA - latB) * 111, (lngA - lngB) * 74);
+}
+
+function newCanvas(width, height) {
+  const created = document.createElement("canvas");
+  created.width = Math.max(1, Math.round(width));
+  created.height = Math.max(1, Math.round(height));
+  return created;
+}
+
+// ---------- Textures ----------
+function makeGrain() {
+  const tile = newCanvas(220, 220);
+  const g = tile.getContext("2d");
+  const random = seededRandom(99);
+  for (let i = 0; i < 5200; i++) {
+    g.fillStyle = random() > 0.5 ? "rgba(0,0,0,0.22)" : "rgba(255,255,255,0.2)";
+    g.fillRect(random() * 220, random() * 220, 1, 1);
+  }
+  return tile;
+}
+
+// ---------- Layout and camera ----------
+function resize() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  frame = { x: 0, y: 0, w: width, h: height };
+  buffer.width = Math.ceil(width / CELL);
+  buffer.height = Math.ceil(height / CELL);
+  needsRedraw = true;
+}
+
+function flyTo(lat, lng, degreesWide) {
+  const zoom = Math.min(frame.w / degreesWide, frame.h / (degreesWide * 1.1));
+  // move the map a little down, so the headline has room
+  target = { lat: lat, lng: lng, zoom: zoom };
+}
+
+// A magnifying lens in the middle of the screen: crowded places in the center are pulled apart.
+// LENS_STRENGTH: 1 = true map, smaller numbers = more spreading.
+const LENS_STRENGTH = 0.6;
+// The lens is switched off on the Strava scenes, so the real tracks keep their true shape.
+// lens slides smoothly towards lensTarget.
+let lens = LENS_STRENGTH;
+let lensTarget = LENS_STRENGTH;
+function project(lat, lng) {
+  const offsetX = (lng - view.lng) * view.zoom;
+  const offsetY = -(lat - view.lat) * view.zoom * 1.49;
+  const distance = Math.hypot(offsetX, offsetY);
+  const lensRadius = Math.min(frame.w, frame.h) * 0.62;
+  let stretch = 1;
+  if (distance > 0 && distance < lensRadius) {
+    stretch = Math.pow(distance / lensRadius, lens) * lensRadius / distance;
+  }
+  return [frame.x + frame.w / 2 + offsetX * stretch, frame.y + frame.h / 2 + offsetY * stretch];
+}
+
+function insideFrame(x, y, margin) {
+  return x > frame.x - margin && x < frame.x + frame.w + margin && y > frame.y - margin && y < frame.y + frame.h + margin;
+}
+
+function kmFromHome(lat, lng) {
+  return distanceKm(lat, lng, HOME.lat, HOME.lng);
+}
+
+// Is this place what the current scene talks about?
+function isInFocus(lat, lng, reached) {
+  if (page === 2) return kmFromHome(lat, lng) < 25;
+  if (page === 4) return kmFromHome(lat, lng) > 150;
+  // On the Strava scenes and the last scene, the yellow is reserved for the recorded routes
+  if (page === 5 || page === 7) return false;
+  // Places I looked up, but no recorded route ever came near
+  if (page === 6) return !reached;
+  return true;
+}
+
+// In the buffer, white means "in focus" and turquoise means "background".
+// The print step turns white into the accent color on highlight scenes.
+function bufferColor(focus, alpha) {
+  return focus ? "rgba(255,255,255," + alpha + ")" : "rgba(0,255,255," + alpha + ")";
+}
+
+// 0 at the start of a scene, 1 when its animation is finished
+function sceneProgress() {
+  return Math.min(1, (performance.now() - pageTurnedAt) / MORPH_TIME);
+}
+
+function ease(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+// ---------- Step 1: draw the data into the small buffer (brightness = amount of data) ----------
+function paintBuffer() {
+  const b = bufferCtx;
+  b.setTransform(1, 0, 0, 1, 0, 0);
+  b.globalCompositeOperation = "source-over";
+  b.fillStyle = "#000";
+  b.fillRect(0, 0, buffer.width, buffer.height);
+  b.setTransform(1 / CELL, 0, 0, 1 / CELL, 0, 0);
+
+  if (pastedPhoto) {
+    const scale = Math.max(frame.w / pastedPhoto.width, frame.h / pastedPhoto.height);
+    b.filter = "grayscale(1) contrast(1.4)";
+    b.globalAlpha = 0.4;
+    b.drawImage(pastedPhoto, (frame.w - pastedPhoto.width * scale) / 2, (frame.h - pastedPhoto.height * scale) / 2, pastedPhoto.width * scale, pastedPhoto.height * scale);
+    b.filter = "none";
+  }
+  b.globalCompositeOperation = "lighter";
+  // On the clock scene the map fades out while its dots travel into the clock
+  b.globalAlpha = page === 3 ? Math.max(0, 1 - sceneProgress() * 2.5) : 1;
+
+  const spots = {};
+  const routes = {};
+  const named = {};
+  for (const row of rows) {
+    const [day, hour, type, lat, lng, fromLat, fromLng, label, reached] = row;
+    if (day > currentDay || day < firstDay || !lat || !activeTypes[type]) continue;
+    const key = type + "," + lat + "," + lng;
+    if (!spots[key]) spots[key] = { lat: lat, lng: lng, type: type, count: 0, reached: false };
+    if (reached === 1) spots[key].reached = true;
+    spots[key].count++;
+    if (type === 1 && fromLat) {
+      const routeKey = [fromLat, fromLng, lat, lng].join();
+      if (!routes[routeKey]) routes[routeKey] = { from: [fromLat, fromLng], to: [lat, lng] };
+    }
+    if (label >= 0) {
+      if (!named[label]) named[label] = { lat: lat, lng: lng, name: labels[label], count: 0 };
+      named[label].count++;
+    }
+  }
+
+  // The Google Maps route lines are hidden on the Strava scenes, so the real tracks stand out
+  if (page !== 1 && page !== 5 && page !== 6) {
+    b.lineWidth = CELL * 0.55;
+    for (const route of Object.values(routes)) {
+      const focus = isInFocus(...route.to);
+      if (page === 4 && !focus) continue;
+      b.strokeStyle = bufferColor(focus, page === 2 || page === 4 ? (focus ? 0.34 : 0.08) : 0.25);
+      const [fromX, fromY] = project(...route.from);
+      const [toX, toY] = project(...route.to);
+      b.beginPath();
+      b.moveTo(fromX, fromY);
+      b.quadraticCurveTo((fromX + toX) / 2 + (toY - fromY) * 0.2, (fromY + toY) / 2 - (toX - fromX) * 0.2, toX, toY);
+      b.stroke();
+    }
+  }
+
+  paintTracks(b);
+
+  // "lighten" keeps only the brightest dot where dots overlap, so they no longer pile up into a white blob
+  b.globalCompositeOperation = "lighten";
+  const highestCount = Math.max(2, ...Object.values(spots).map(spot => spot.count));
+  for (const spot of Object.values(spots)) {
+    const [x, y] = project(spot.lat, spot.lng);
+    if (!insideFrame(x, y, 40)) continue;
+    // 0 = asked once, 1 = the most asked place
+    const weight = Math.log(spot.count) / Math.log(highestCount);
+    const strength = spot.type === 1 ? 1 : spot.type === 2 ? 0.7 : 0.5;
+    const focus = isInFocus(spot.lat, spot.lng, spot.reached);
+    let dim = focus ? 1 : 0.3;
+    if (page === 5) dim = 0.35;
+    if (page === 7) dim = 1;
+    b.fillStyle = bufferColor(focus, (0.16 + Math.pow(weight, 1.6) * 0.84) * strength * dim);
+    b.beginPath();
+    b.arc(x, y, CELL * (0.65 + Math.pow(weight, 2) * 1.7), 0, Math.PI * 2);
+    b.fill();
+  }
+
+  b.globalAlpha = 1;
+  if (page === 3) paintClock(b);
+
+  namedSpots = Object.values(named).map(spot => {
+    const [x, y] = project(spot.lat, spot.lng);
+    return { x: x, y: y, name: spot.name, count: spot.count };
+  });
+}
+
+// Strava: the routes I really rode, hiked or ran
+function paintTracks(b) {
+  if (page !== 5 && page !== 6 && page !== 7) return;
+  const inFocus = page !== 6;
+  const alpha = page === 5 ? 0.9 : page === 6 ? 0.12 : 0.6;
+  // On scene 5 the tracks draw themselves, one after another
+  const shown = page === 5 ? ease(sceneProgress()) : 1;
+  b.lineWidth = CELL * 0.6;
+  b.lineJoin = "round";
+  b.strokeStyle = bufferColor(inFocus, alpha);
+  // On scene 6 the tracks are only a faint background, so repeated rides must not add up
+  const previousMode = b.globalCompositeOperation;
+  if (page === 6) b.globalCompositeOperation = "lighten";
+  for (const track of tracks) {
+    if (track.day > currentDay || track.day < firstDay) continue;
+    for (const segment of track.segments) {
+      const count = Math.max(2, Math.round(segment.length * shown));
+      b.beginPath();
+      for (let i = 0; i < count; i++) {
+        const [x, y] = project(segment[i][0], segment[i][1]);
+        if (i === 0) b.moveTo(x, y); else b.lineTo(x, y);
+      }
+      b.stroke();
+    }
+  }
+  b.globalCompositeOperation = previousMode;
+}
+
+function clockPosition() {
+  return { x: frame.w / 2, y: frame.h * 0.5, size: Math.min(frame.w * 0.42, frame.h * 0.34) };
+}
+
+function hourCounts() {
+  const hours = new Array(24).fill(0);
+  rows.filter(r => r[2] === 1).forEach(r => hours[r[1]]++);
+  return hours;
+}
+
+// Every route request is one dot. It starts at its place on the map and travels into its hour.
+// Then the 24 wedges appear: the longer the wedge, the more route requests in that hour.
+function paintClock(b) {
+  const hours = hourCounts();
+  const highest = Math.max(...hours);
+  const peak = hours.indexOf(highest);
+  const clock = clockPosition();
+  const inner = clock.size * 0.26;
+  const progress = sceneProgress();
+  const wedgeVisibility = Math.max(0, (progress - 0.75) / 0.25);
+
+  if (progress < 1) {
+    const random = seededRandom(61);
+    for (const row of rows) {
+      if (row[2] !== 1) continue;
+      const hour = row[1];
+      const angle = (hour + 0.08 + random() * 0.84) / 24 * Math.PI * 2 - Math.PI / 2;
+      const radius = inner + Math.sqrt(random()) * hours[hour] / highest * clock.size * 0.62;
+      const endX = clock.x + Math.cos(angle) * radius;
+      const endY = clock.y + Math.sin(angle) * radius;
+      // requests without a known place start at a random point
+      const start = row[3] ? project(row[3], row[4]) : [random() * frame.w, random() * frame.h];
+      const delay = random() * 0.3;
+      const t = ease(Math.min(1, Math.max(0, (progress - delay) / 0.65)));
+      const x = start[0] + (endX - start[0]) * t;
+      const y = start[1] + (endY - start[1]) * t;
+      b.fillStyle = bufferColor(hour === peak && t > 0.9, 0.4 * (1 - wedgeVisibility));
+      b.fillRect(x - CELL / 2, y - CELL / 2, CELL, CELL);
+    }
+  }
+
+  for (let hour = 0; hour < 24; hour++) {
+    const start = hour / 24 * Math.PI * 2 - Math.PI / 2 + 0.025;
+    const end = start + Math.PI * 2 / 24 - 0.05;
+    const share = hours[hour] / highest;
+    const outer = inner + share * clock.size * 0.62;
+    const alpha = (hour === peak ? 1 : 0.12 + share * 0.45) * wedgeVisibility;
+    b.fillStyle = bufferColor(hour === peak, alpha);
+    b.beginPath();
+    b.arc(clock.x, clock.y, outer, start, end);
+    b.arc(clock.x, clock.y, inner, end, start, true);
+    b.fill();
+  }
+}
+
+// A thin dashed distance ring around home, drawn in as the scene starts
+function drawRing(kilometres) {
+  const steps = 160;
+  const visible = Math.round(steps * ease(sceneProgress()));
+  ctx.strokeStyle = "rgb(" + ACCENT + ")";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 5]);
+  ctx.beginPath();
+  for (let i = 0; i <= visible; i++) {
+    const angle = i / steps * Math.PI * 2 - Math.PI / 2;
+    const [x, y] = project(HOME.lat + Math.sin(angle) * kilometres / 111, HOME.lng + Math.cos(angle) * kilometres / 74);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const [labelX, labelY] = project(HOME.lat + kilometres / 111, HOME.lng);
+  smallLabel(kilometres + " km", labelX, labelY - 8, "rgb(" + ACCENT + ")");
+}
+
+function smallLabel(text, x, y, color) {
+  ctx.font = "11px 'Space Mono', monospace";
+  ctx.textAlign = "center";
+  const width = ctx.measureText(text).width;
+  ctx.fillStyle = theme.back;
+  ctx.fillRect(x - width / 2 - 4, y - 11, width + 8, 15);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+  ctx.textAlign = "left";
+}
+
+// ---------- Step 2: print the buffer as a halftone screen ----------
+function draw() {
+  paintBuffer();
+  const ratio = canvas.width / window.innerWidth;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.fillStyle = theme.back;
+  ctx.fillRect(0, 0, frame.w, frame.h);
+
+  const pixels = bufferCtx.getImageData(0, 0, buffer.width, buffer.height).data;
+  const empty = new Path2D();
+  const full = new Path2D();
+  const accent = new Path2D();
+  const useAccent = ACCENT_PAGES.includes(page);
+  for (let row = 0; row < buffer.height; row++) {
+    for (let column = 0; column < buffer.width; column++) {
+      const index = (row * buffer.width + column) * 4;
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const value = green / 255;
+      const highlighted = useAccent && red > green * 0.6;
+      let x = column * CELL + CELL / 2;
+      let y = row * CELL + CELL / 2;
+      let radius = Math.pow(value, 0.65) * CELL * 0.56;
+      // dots near the pointer are pushed aside and swell, like pressing into the print
+      const distance = Math.hypot(x - mouse.x, y - mouse.y);
+      if (distance < 90) {
+        const force = (1 - distance / 90) ** 2;
+        x += (x - mouse.x) * force * 0.35;
+        y += (y - mouse.y) * force * 0.35;
+        radius *= 1 + force * 0.8;
+      }
+      const path = radius < 0.7 ? empty : highlighted ? accent : full;
+      const size = Math.max(radius, 0.7);
+      path.moveTo(x + size, y);
+      path.arc(x, y, size, 0, Math.PI * 2);
+    }
+  }
+  ctx.fillStyle = "rgba(" + theme.ink + ",0.13)";
+  ctx.fill(empty);
+  ctx.fillStyle = "rgb(" + theme.ink + ")";
+  ctx.fill(full);
+  ctx.fillStyle = "rgb(" + ACCENT + ")";
+  ctx.fill(accent);
+
+  if (page === 2) drawRing(25);
+  if (page === 4) drawRing(150);
+  if (page === 3 && sceneProgress() > 0.8) {
+    const clock = clockPosition();
+    const peak = hourCounts().indexOf(Math.max(...hourCounts()));
+    for (const hour of [6, 12, peak]) {
+      const angle = (hour + (hour === peak ? 0.5 : 0)) / 24 * Math.PI * 2 - Math.PI / 2;
+      smallLabel(hour + "h", clock.x + Math.cos(angle) * clock.size, clock.y + Math.sin(angle) * clock.size + 4, hour === peak ? "rgb(" + ACCENT + ")" : "rgb(" + theme.ink + ")");
+    }
+  }
+
+  // a quiet film grain keeps it from feeling like a screen
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
+  ctx.fillRect(0, 0, frame.w, frame.h);
+  ctx.globalAlpha = 1;
+}
+
+function totalTrackKm() {
+  let total = 0;
+  for (const track of tracks) total += track.km;
+  return Math.round(total);
+}
+
+// Unique places (looked up since Strava started) and how many no recorded route came near
+function placesSinceJuly() {
+  const places = {};
+  for (const row of rows) {
+    if (row[0] < stravaFirstDay || !row[3]) continue;
+    const key = row[3] + "," + row[4];
+    if (!(key in places)) places[key] = false;
+    if (row[8] === 1) places[key] = true;
+  }
+  const values = Object.values(places);
+  return { total: values.length, unreached: values.filter(reached => !reached).length };
+}
+
+function showPage(number) {
+  page = number;
+  const directions = rows.filter(r => r[2] === 1);
+  const located = directions.filter(r => r[3]);
+  const near = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) < 25);
+  const far = located.filter(r => distanceKm(r[3], r[4], 48.2, 11.48) > 150);
+  const hours = new Array(24).fill(0);
+  directions.forEach(r => hours[r[1]]++);
+  const peak = hours.indexOf(Math.max(...hours));
+
+  // Exactly one headline per page
+  const headlines = [
+    "",
+    rows.length.toLocaleString("en-US") + " entries in my Google Maps activity",
+    Math.round(near.length / located.length * 100) + " % of my mapped routes end within 25 km of the Dachau–Munich area",
+    "I ask for routes most often at " + peak + ":00",
+    far.length + " route requests went further than 150 km",
+    tracks.length + " routes I really rode or hiked, " + totalTrackKm() + " km since July",
+    placesSinceJuly().unreached + " of " + placesSinceJuly().total + " places I looked up since July never appear on a recorded route",
+    ""
+  ];
+  const caption = element("headline");
+  caption.textContent = headlines[number];
+  // restart the fade-in animation
+  caption.classList.remove("fade");
+  void caption.offsetWidth;
+  caption.classList.add("fade");
+  element("back").disabled = number === 0;
+  element("next").textContent = number === PAGES - 1 ? "↺" : "→";
+  element("controls").style.display = number === 7 ? "flex" : "none";
+
+  firstDay = 0;
+  lastDay = newestDay;
+  currentDay = newestDay;
+  playing = false;
+  element("play").textContent = "play";
+  activeTypes = { 1: true, 2: true, 3: true };
+
+  if (number === 0) { flyTo(48.18, 11.5, 1.0); currentDay = 0; playing = true; }
+  if (number === 1) { flyTo(48.19, 11.49, 0.42); }
+  if (number === 2) { flyTo(48.1, 11.5, 1.2); }
+  if (number === 3) { flyTo(48.19, 11.49, 0.65); activeTypes = { 1: true, 2: false, 3: false }; }
+  if (number === 4) { flyTo(48.3, 10.5, 19); activeTypes = { 1: true, 2: false, 3: false }; }
+  lensTarget = number === 5 || number === 6 ? 1 : LENS_STRENGTH;
+  if (number === 5) { flyTo(47.78, 11.25, 1.7); }
+  // compare the same months: only places looked up since Strava started recording
+  if (number === 6) { flyTo(48.2, 11.45, 0.55); firstDay = stravaFirstDay; }
+  if (number === 7) { flyTo(48.18, 11.5, 1.0); element("range").value = "all"; element("slider").value = 1000; }
+
+  document.querySelectorAll(".type").forEach(b => b.classList.toggle("off", !activeTypes[b.dataset.type]));
+  element("date").textContent = dateText(currentDay);
+  pageTurnedAt = performance.now();
+  needsRedraw = true;
+}
+
+function animate() {
+  const moving = Math.abs(target.zoom - view.zoom) > 0.5 || Math.abs(target.lat - view.lat) > 0.0002 || Math.abs(target.lng - view.lng) > 0.0002;
+  if (moving) {
+    view.lat += (target.lat - view.lat) * 0.1;
+    view.lng += (target.lng - view.lng) * 0.1;
+    view.zoom *= Math.pow(target.zoom / view.zoom, 0.1);
+    needsRedraw = true;
+  }
+  if (Math.abs(lensTarget - lens) > 0.002) {
+    lens += (lensTarget - lens) * 0.08;
+    needsRedraw = true;
+  }
+  if (playing) {
+    currentDay = Math.min(lastDay, currentDay + Math.max(1, (lastDay - firstDay) / 260));
+    element("date").textContent = dateText(currentDay);
+    element("slider").value = (currentDay - firstDay) / (lastDay - firstDay) * 1000;
+    if (currentDay >= lastDay) { playing = false; element("play").textContent = "play"; }
+    needsRedraw = true;
+  }
+  if (performance.now() - pageTurnedAt < MORPH_TIME + 100) needsRedraw = true;
+  if (needsRedraw) { needsRedraw = false; draw(); }
+  requestAnimationFrame(animate);
+}
+
+element("theme").onclick = () => {
+  themeName = themeName === "dark" ? "light" : "dark";
+  theme = THEMES[themeName];
+  document.body.classList.toggle("light", themeName === "light");
+  needsRedraw = true;
+};
+element("next").onclick = () => showPage((page + 1) % PAGES);
+element("back").onclick = () => showPage(Math.max(0, page - 1));
+document.addEventListener("keydown", event => {
+  if (event.key.toLowerCase() === "c") {
+    accentNumber = (accentNumber + 1) % ACCENTS.length;
+    ACCENT = ACCENTS[accentNumber];
+    needsRedraw = true;
+  }
+  if (event.target.tagName === "INPUT" || event.target.tagName === "SELECT") return;
+  if (event.key === "ArrowRight") element("next").click();
+  if (event.key === "ArrowLeft") element("back").click();
+});
+element("play").onclick = () => {
+  if (!playing && currentDay >= lastDay) currentDay = firstDay;
+  playing = !playing;
+  element("play").textContent = playing ? "pause" : "play";
+};
+element("slider").oninput = event => {
+  playing = false;
+  element("play").textContent = "play";
+  currentDay = firstDay + (lastDay - firstDay) * event.target.value / 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+element("range").onchange = event => {
+  const value = event.target.value;
+  const dayOf = text => Math.round((new Date(text + "T00:00:00Z") - startDate) / 86400000);
+  if (value === "all") { firstDay = 0; lastDay = newestDay; }
+  else { firstDay = Math.max(0, dayOf(value + "-01-01")); lastDay = Math.min(newestDay, dayOf(value + "-12-31")); }
+  currentDay = lastDay;
+  playing = false;
+  element("slider").value = 1000;
+  element("date").textContent = dateText(currentDay);
+  needsRedraw = true;
+};
+document.querySelectorAll(".type").forEach(button => {
+  button.onclick = () => {
+    const type = button.dataset.type;
+    activeTypes[type] = !activeTypes[type];
+    button.classList.toggle("off", !activeTypes[type]);
+    needsRedraw = true;
+  };
+});
+element("photo").onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const image = new Image();
+    image.onload = () => { pastedPhoto = image; needsRedraw = true; };
+    image.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+let dragStart = null;
+canvas.onpointerleave = () => { mouse = { x: -999, y: -999 }; element("tag").style.display = "none"; needsRedraw = true; };
+canvas.onpointerdown = event => {
+  if (!insideFrame(event.clientX, event.clientY, 0)) return;
+  dragStart = [event.clientX, event.clientY];
+  canvas.setPointerCapture(event.pointerId);
+};
+canvas.onpointerup = () => { dragStart = null; };
+canvas.onpointercancel = () => { dragStart = null; };
+canvas.onpointermove = event => {
+  mouse = { x: event.clientX, y: event.clientY };
+  needsRedraw = true;
+  if (dragStart) {
+    view.lng -= (event.clientX - dragStart[0]) / view.zoom;
+    view.lat += (event.clientY - dragStart[1]) / view.zoom / 1.49;
+    target = { ...view };
+    dragStart = [event.clientX, event.clientY];
+    needsRedraw = true;
+    return;
+  }
+};
+
+// A click (without dragging) turns the page
+let pressedAt = null;
+canvas.addEventListener("pointerdown", event => { pressedAt = [event.clientX, event.clientY]; });
+canvas.addEventListener("pointerup", event => {
+  if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) < 5) element("next").click();
+  pressedAt = null;
+});
+// Drop a photo anywhere to print it behind the map
+window.addEventListener("dragover", event => event.preventDefault());
+window.addEventListener("drop", event => {
+  event.preventDefault();
+  const file = event.dataTransfer.files[0];
+  if (!file || !file.type.startsWith("image/")) return;
+  const image = new Image();
+  image.onload = () => { pastedPhoto = image; needsRedraw = true; };
+  image.src = URL.createObjectURL(file);
+});
+
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  const factor = event.deltaY < 0 ? 1.15 : 0.87;
+  target.zoom = Math.max(15, Math.min(12000, target.zoom * factor));
+}, { passive: false });
+window.addEventListener("resize", () => { resize(); showPage(page); });
+
+async function start() {
+  const response = await fetch("data.json");
+  const data = await response.json();
+  rows = data.rows;
+  const trackResponse = await fetch("tracks.json");
+  tracks = await trackResponse.json();
+  stravaFirstDay = Math.min(...tracks.map(track => track.day));
+  labels = data.labels;
+  startDate = new Date(data.start + "T00:00:00Z");
+  newestDay = rows[rows.length - 1][0];
+  element("range").add(new Option("all years", "all"));
+  const newestYear = new Date(startDate.getTime() + newestDay * 86400000).getUTCFullYear();
+  for (let year = newestYear; year >= 2020; year--) element("range").add(new Option(year, year));
+  grainTile = makeGrain();
+  resize();
+  showPage(0);
+  view = { ...target };
+  animate();
+  document.fonts.ready.then(() => { needsRedraw = true; });
+}
+start().catch(error => { element("headline").textContent = "Could not load the data"; console.error(error); });
+</script>
+</body>
+</html>
